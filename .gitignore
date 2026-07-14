@@ -1,0 +1,24 @@
+# --- data (never commit) ---
+*.npz
+*.faiss
+*.fasta
+*.fa
+*.fna
+*.faa
+*.pep
+*.pdf
+
+# --- outputs / results / logs ---
+out/
+logs/
+*.log
+*.png
+
+# --- python ---
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+
+# --- os ---
+.DS_Store
