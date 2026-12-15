@@ -50,13 +50,16 @@ from sklearn.linear_model import LogisticRegression
 
 import pair_data as pd
 
-OUTPUT_FILE = "/data2/bfernando/embedtree/pair_models/baseline_logreg.json"
+RESULTS_DIR = "/data2/bfernando/orthofinder_genetree_plants/Results/Logistic"
+OUTPUT_FILE = RESULTS_DIR + "/baseline_logreg.json"
 
 N_FAMILIES = 3000       # families to sample from
 PER_CLASS = 20          # at most this many D pairs and S pairs per family
 SEED = 0
 
 
+pair_data_log = RESULTS_DIR + "/baseline.log"
+pd.start_log(pair_data_log)
 start = time.time()
 
 # --- 1. sample pairs -----------------------------------------------------

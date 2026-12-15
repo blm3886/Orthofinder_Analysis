@@ -20,6 +20,7 @@ for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
 import gzip
 import hashlib
 import random
+import sys
 import time
 from collections import defaultdict
 
@@ -316,6 +317,33 @@ def symmetric_features(a, b):
 # ---------------------------------------------------------------------------
 # scoring
 # ---------------------------------------------------------------------------
+class _Tee:
+    """Send print() to the screen AND to a file at the same time."""
+
+    def __init__(self, path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.file = open(path, "w")
+        self.screen = sys.stdout
+
+    def write(self, text):
+        self.screen.write(text)
+        self.file.write(text)
+
+    def flush(self):
+        self.screen.flush()
+        self.file.flush()
+
+
+def start_log(path):
+    """Keep a copy of everything printed from here on, in `path`.
+
+    Call it once, near the top of a script, so the log lands next to the
+    results instead of wherever the shell happened to redirect it.
+    """
+    sys.stdout = _Tee(path)
+    print(f"log: {path}", flush=True)
+
+
 def report(name, y_true, y_predicted):
     """Balanced accuracy and the two recalls. Plain accuracy is misleading
     here, so it is shown only alongside the always-S baseline.

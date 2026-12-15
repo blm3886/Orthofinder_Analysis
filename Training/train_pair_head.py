@@ -7,7 +7,9 @@ Output 1       : is this pair a paralog?   -> one number, squashed to 0..1 (logi
 Output 2       : tree distance             -> one number (linear)
 
 One shared head feeds both, so learning the distance also shapes what the
-S/D output sees. Linear, no hidden layer: the October runs found a linear
+S/D output sees. 
+
+Linear, no hidden layer: the October runs found a linear
 head beat a 512-hidden MLP on the earlier task.
 
 CPU only by default; seabiscuit's GPU is shared.
@@ -25,17 +27,18 @@ import torch.nn as nn
 
 import pair_data as pd
 
-OUTPUT_DIR = "/data2/bfernando/embedtree/pair_models"
+OUTPUT_DIR = "/data2/bfernando/orthofinder_genetree_plants/Results/Linear"
 
-N_FAMILIES = 3000        # families to sample from
+N_FAMILIES = 3000        # families to sample genes from
 PER_CLASS = 20           # at most this many D pairs and S pairs per family
-STEPS = 2000
-BATCH = 1024
+STEPS = 2000             # how many times the weights get updated (must be a whole number)
+BATCH = 1024             # how many pairs are looked at per update
 LEARNING_RATE = 1e-3
 DISTANCE_WEIGHT = 0.3    # how much the distance output counts in the loss
 SEED = 0                 # pairs and split: keep at 0 so runs are comparable
 TRAIN_SEED = 0           # starting weights: change for repeat runs
 
+pd.start_log(OUTPUT_DIR + "/pair_head.log")
 torch.manual_seed(TRAIN_SEED)
 torch.set_num_threads(int(pd.MAX_THREADS))
 start = time.time()
