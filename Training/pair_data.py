@@ -34,6 +34,34 @@ EMBEDDING_DIR = "/data1/bfernando/embedtree/emb/esmc_600m"
 CACHE_DIR = "/data2/bfernando/embedtree/pair_models/embedding_cache"   # keeps repeat runs fast
 
 LAYERS = [5, 33]          # ESM C layers, as in Model A (5 best for trees, 33 best for search)
+HELD_OUT_SPECIES = ["Raphanus_sativus", "Thlaspi_arvense",
+                    "Lotus_japonicus", "Trifolium_pratense"]   # kept back for testing
+
+# Written into every result file under "data", so a .json records its own inputs.
+DATA_SOURCES = {
+    "train_pairs": TRAIN_PAIRS,
+    "orthofinder_run": R,
+    "orthogroups": ORTHOGROUPS_FILE,
+    "embeddings": EMBEDDING_DIR,
+    "held_out_species": HELD_OUT_SPECIES,
+    "pairs_used": "cross-species pairs only; same-species pairs are ~100% D "
+                  "(1,781,802 of 1,782,515) and are covered by the rule "
+                  "same species -> paralog",
+}
+
+
+def run_tag():
+    """A short stamp for output filenames, e.g. Dec15_1245."""
+    return time.strftime("%b%d_%H%M")
+
+
+def count_families(rows):
+    """How many distinct orthogroups these pairs came from.
+
+    This matters more than the pair count: overfitting is driven by how many
+    INDEPENDENT gene trees the model sees, and one orthogroup gives many pairs.
+    """
+    return len({row[4] for row in rows})
 
 
 # ---------------------------------------------------------------------------

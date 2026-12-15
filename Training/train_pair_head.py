@@ -28,6 +28,7 @@ import torch.nn as nn
 import pair_data as pd
 
 OUTPUT_DIR = "/data2/bfernando/orthofinder_genetree_plants/Results/Linear"
+RUN_TAG = pd.run_tag()   # e.g. Dec15_1245; keeps runs from overwriting each other
 
 N_FAMILIES = None        # None = every family with cross-species pairs (~15,972)
 PER_CLASS = 50           # at most this many D pairs and S pairs per family
@@ -40,7 +41,7 @@ DISTANCE_WEIGHT = 0.3    # how much the distance output counts in the loss
 SEED = 0                 # pairs and split: keep at 0 so runs are comparable
 TRAIN_SEED = 0           # starting weights: change for repeat runs
 
-pd.start_log(OUTPUT_DIR + "/pair_head.log")
+pd.start_log(f"{OUTPUT_DIR}/{RUN_TAG}_pair_head.log")
 torch.manual_seed(TRAIN_SEED)
 torch.set_num_threads(int(pd.MAX_THREADS))
 start = time.time()
@@ -173,9 +174,11 @@ print(f"  families {len(sizes)}, pairs {len(validation_rows)}")
 # --- 5. save -------------------------------------------------------------
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 torch.save({"state_dict": head.state_dict(), "mean": mean, "deviation": deviation},
-           OUTPUT_DIR + "/pair_head.pt")
-with open(OUTPUT_DIR + "/pair_head.json", "w") as f:
+           f"{OUTPUT_DIR}/{RUN_TAG}_pair_head.pt")
+with open(f"{OUTPUT_DIR}/{RUN_TAG}_pair_head.json", "w") as f:
     json.dump({
+        "run_tag": RUN_TAG,
+        "data": pd.DATA_SOURCES,
         "info": pd.METRIC_INFO,
         "settings": {"n_families": N_FAMILIES, "per_class": PER_CLASS,
                      "max_per_class": MAX_PER_CLASS, "steps": STEPS,
@@ -185,8 +188,10 @@ with open(OUTPUT_DIR + "/pair_head.json", "w") as f:
                      "seed": SEED, "train_seed": TRAIN_SEED,
                      "in_features": int(x_train.shape[1])},
         "n_train_pairs": len(train_rows), "n_validation_pairs": len(validation_rows),
+        "n_train_families": pd.count_families(train_rows),
+        "n_validation_families": pd.count_families(validation_rows),
         "best_step": best["step"], "best_val_balanced": best["val_balanced"],
         "results": results, "curve": curve,
     }, f, indent=2)
 
-print(f"\nsaved {OUTPUT_DIR}/pair_head.pt and .json  ({time.time() - start:.0f}s)")
+print(f"\nsaved {OUTPUT_DIR}/{RUN_TAG}_pair_head.pt and .json  ({time.time() - start:.0f}s)")

@@ -51,7 +51,8 @@ from sklearn.linear_model import LogisticRegression
 import pair_data as pd
 
 RESULTS_DIR = "/data2/bfernando/orthofinder_genetree_plants/Results/Logistic"
-OUTPUT_FILE = RESULTS_DIR + "/baseline_logreg.json"
+RUN_TAG = pd.run_tag()          # e.g. Dec15_1245; keeps runs from overwriting each other
+OUTPUT_FILE = f"{RESULTS_DIR}/{RUN_TAG}_baseline_logreg.json"
 
 N_FAMILIES = None       # None = every family with cross-species pairs (~15,972)
 PER_CLASS = 50          # at most this many D pairs and S pairs per family
@@ -59,7 +60,7 @@ MAX_PER_CLASS = 150_000  # cap on each class, to keep memory sane
 SEED = 0
 
 
-pair_data_log = RESULTS_DIR + "/baseline.log"
+pair_data_log = f"{RESULTS_DIR}/{RUN_TAG}_baseline.log"
 pd.start_log(pair_data_log)
 start = time.time()
 
@@ -115,11 +116,15 @@ import os
 os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
 with open(OUTPUT_FILE, "w") as f:
     json.dump({
+        "run_tag": RUN_TAG,
+        "data": pd.DATA_SOURCES,
         "info": pd.METRIC_INFO,
         "settings": {"n_families": N_FAMILIES, "per_class": PER_CLASS,
                      "max_per_class": MAX_PER_CLASS, "seed": SEED,
                      "layers": pd.LAYERS, "features": ["cos L5", "dist L5", "cos L33", "dist L33"]},
         "n_train_pairs": len(train_rows), "n_validation_pairs": len(validation_rows),
+        "n_train_families": pd.count_families(train_rows),
+        "n_validation_families": pd.count_families(validation_rows),
         "results": results,
         "weights": dict(zip(["cos L5", "dist L5", "cos L33", "dist L33"],
                             [float(w) for w in model.coef_[0]])),
