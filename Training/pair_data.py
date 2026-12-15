@@ -18,7 +18,9 @@ for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
     os.environ.setdefault(_var, MAX_THREADS)
 
 import gzip
+import hashlib
 import random
+import time
 from collections import defaultdict
 
 import h5py
@@ -28,6 +30,7 @@ R = "/data2/bfernando/orthofinder_genetree_plants/orthofinder_out/Results_Sep28/
 ORTHOGROUPS_FILE = R + "/Orthogroups/Orthogroups.tsv"
 TRAIN_PAIRS = "/data2/bfernando/orthofinder_genetree_plants/orhogroupbasedlabels/train_pairs_82species.tsv.gz"
 EMBEDDING_DIR = "/data1/bfernando/embedtree/emb/esmc_600m"
+CACHE_DIR = "/data2/bfernando/embedtree/pair_models/embedding_cache"   # keeps repeat runs fast
 
 LAYERS = [5, 33]          # ESM C layers, as in Model A (5 best for trees, 33 best for search)
 
@@ -157,11 +160,21 @@ def sample_pairs(n_families=3000, per_class=20, seed=0, validation_fraction=0.1)
 # ---------------------------------------------------------------------------
 # 2. load embeddings for just the genes we sampled
 # ---------------------------------------------------------------------------
-def load_embeddings(rows, layers=LAYERS):
+def load_embeddings(rows, layers=LAYERS, use_cache=True):
     """Read the ESM C vectors for every gene appearing in `rows`.
 
     Returns (vectors, row_of_gene): vectors is (n_genes, len(layers) * 1152)
     float32, and row_of_gene maps a gene name to its row in it.
+
+    SLOW: the .h5 files are chunked as (1, 36, 1152) and lzf-compressed, so
+    HDF5 has to read and unpack all 36 layers for a protein even though we
+    want 2. That is ~81 KB per gene instead of 4.6 KB, and it cannot be
+    avoided by asking for fewer layers. The first run over ~82,000 genes
+    takes about 13 minutes.
+
+    So the result is CACHED. The cache key is the exact set of genes plus the
+    layers, so a repeat run with the same settings loads in seconds. Delete
+    the files in CACHE_DIR to force a fresh read.
     """
     all_species = read_species_list()
     species_of = make_species_lookup(all_species)
@@ -169,6 +182,19 @@ def load_embeddings(rows, layers=LAYERS):
     wanted = set()
     for gene1, gene2, *_ in rows:
         wanted.update((gene1, gene2))
+
+    # --- cache lookup ----------------------------------------------------
+    gene_list = sorted(wanted)
+    key_text = f"layers={layers}|genes={len(gene_list)}|" + "|".join(gene_list)
+    key = hashlib.sha1(key_text.encode()).hexdigest()[:16]
+    cache_file = os.path.join(CACHE_DIR, f"embeddings_{key}.npz")
+
+    if use_cache and os.path.exists(cache_file):
+        print(f"  cache hit: {cache_file}", flush=True)
+        stored = np.load(cache_file, allow_pickle=False)
+        cached_vectors = stored["vectors"].astype(np.float32)
+        cached_genes = list(stored["genes"])
+        return cached_vectors, {gene: i for i, gene in enumerate(cached_genes)}
 
     genes_by_species = defaultdict(list)
     for gene in wanted:
@@ -178,7 +204,10 @@ def load_embeddings(rows, layers=LAYERS):
     row_of_gene = {}
     next_row = 0
 
-    for species in sorted(genes_by_species):
+    total_species = len(genes_by_species)
+    started = time.time()
+
+    for number, species in enumerate(sorted(genes_by_species), start=1):
         genes = genes_by_species[species]
         with h5py.File(f"{EMBEDDING_DIR}/{species}.h5", "r") as h5:
             stored_ids = [i.decode() if isinstance(i, bytes) else i for i in h5["protein_id"][:]]
@@ -201,7 +230,26 @@ def load_embeddings(rows, layers=LAYERS):
             row_of_gene[gene] = next_row + offset
         next_row += len(indices)
 
-    return vectors[:next_row], row_of_gene
+        elapsed = time.time() - started
+        per_species = elapsed / number
+        print(f"  [{number:2d}/{total_species}] {species:32s} {len(indices):6,} genes"
+              f"   {elapsed/60:5.1f} min used, ~{per_species*(total_species-number)/60:4.1f} min left",
+              flush=True)
+
+    vectors = vectors[:next_row]
+
+    # --- save the cache --------------------------------------------------
+    # float16 is what the .h5 holds anyway, so this loses no precision and
+    # halves the file.
+    if use_cache:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        genes_in_order = sorted(row_of_gene, key=lambda g: row_of_gene[g])
+        np.savez(cache_file, vectors=vectors.astype(np.float16),
+                 genes=np.array(genes_in_order))
+        size_mb = os.path.getsize(cache_file) / 1048576
+        print(f"  cached to {cache_file} ({size_mb:.0f} MB)", flush=True)
+
+    return vectors, row_of_gene
 
 
 def keep_rows_with_embeddings(rows, row_of_gene):
