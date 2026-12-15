@@ -53,8 +53,9 @@ import pair_data as pd
 RESULTS_DIR = "/data2/bfernando/orthofinder_genetree_plants/Results/Logistic"
 OUTPUT_FILE = RESULTS_DIR + "/baseline_logreg.json"
 
-N_FAMILIES = 3000       # families to sample from
-PER_CLASS = 20          # at most this many D pairs and S pairs per family
+N_FAMILIES = None       # None = every family with cross-species pairs (~15,972)
+PER_CLASS = 50          # at most this many D pairs and S pairs per family
+MAX_PER_CLASS = 150_000  # cap on each class, to keep memory sane
 SEED = 0
 
 
@@ -64,7 +65,8 @@ start = time.time()
 
 # --- 1. sample pairs -----------------------------------------------------
 print("sampling pairs...", flush=True)
-train_rows, validation_rows = pd.sample_pairs(n_families=N_FAMILIES, per_class=PER_CLASS, seed=SEED)
+train_rows, validation_rows = pd.sample_pairs(n_families=N_FAMILIES, per_class=PER_CLASS, seed=SEED,
+                                              max_per_class=MAX_PER_CLASS)
 print(f"  train {len(train_rows):,} pairs, validation {len(validation_rows):,} pairs", flush=True)
 
 # --- 2. embeddings for the genes involved --------------------------------
@@ -114,7 +116,8 @@ os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
 with open(OUTPUT_FILE, "w") as f:
     json.dump({
         "info": pd.METRIC_INFO,
-        "settings": {"n_families": N_FAMILIES, "per_class": PER_CLASS, "seed": SEED,
+        "settings": {"n_families": N_FAMILIES, "per_class": PER_CLASS,
+                     "max_per_class": MAX_PER_CLASS, "seed": SEED,
                      "layers": pd.LAYERS, "features": ["cos L5", "dist L5", "cos L33", "dist L33"]},
         "n_train_pairs": len(train_rows), "n_validation_pairs": len(validation_rows),
         "results": results,

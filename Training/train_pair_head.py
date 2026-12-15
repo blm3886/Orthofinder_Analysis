@@ -29,11 +29,13 @@ import pair_data as pd
 
 OUTPUT_DIR = "/data2/bfernando/orthofinder_genetree_plants/Results/Linear"
 
-N_FAMILIES = 3000        # families to sample genes from
-PER_CLASS = 20           # at most this many D pairs and S pairs per family
+N_FAMILIES = None        # None = every family with cross-species pairs (~15,972)
+PER_CLASS = 50           # at most this many D pairs and S pairs per family
+MAX_PER_CLASS = 150_000  # cap on each class, to keep memory sane
 STEPS = 2000             # how many times the weights get updated (must be a whole number)
 BATCH = 1024             # how many pairs are looked at per update
 LEARNING_RATE = 1e-3
+WEIGHT_DECAY = 1e-4      # mild pressure against memorising
 DISTANCE_WEIGHT = 0.3    # how much the distance output counts in the loss
 SEED = 0                 # pairs and split: keep at 0 so runs are comparable
 TRAIN_SEED = 0           # starting weights: change for repeat runs
@@ -46,7 +48,8 @@ start = time.time()
 
 # --- 1. data -------------------------------------------------------------
 print("sampling pairs...", flush=True)
-train_rows, validation_rows = pd.sample_pairs(n_families=N_FAMILIES, per_class=PER_CLASS, seed=SEED)
+train_rows, validation_rows = pd.sample_pairs(n_families=N_FAMILIES, per_class=PER_CLASS, seed=SEED,
+                                              max_per_class=MAX_PER_CLASS)
 print(f"  train {len(train_rows):,} pairs, validation {len(validation_rows):,} pairs", flush=True)
 
 print("loading embeddings...", flush=True)
@@ -87,7 +90,8 @@ head = nn.Linear(x_train.shape[1], 2)
 positive_weight = torch.tensor([(1 - y_train.mean()) / max(y_train.mean(), 1e-6)])
 label_loss_fn = nn.BCEWithLogitsLoss(pos_weight=positive_weight)
 distance_loss_fn = nn.MSELoss()
-optimiser = torch.optim.Adam(head.parameters(), lr=LEARNING_RATE)
+optimiser = torch.optim.Adam(head.parameters(), lr=LEARNING_RATE,
+                             weight_decay=WEIGHT_DECAY)
 print(f"  weighting D examples x{positive_weight.item():.2f} in the loss", flush=True)
 
 
@@ -104,6 +108,12 @@ print("training...", flush=True)
 generator = np.random.default_rng(TRAIN_SEED)
 curve = []
 
+# EARLY STOPPING. Validation can peak early and then fall while the training
+# loss keeps dropping: that is the model starting to memorise. So keep a copy
+# of the best weights seen, and finish with those rather than the last ones.
+import copy
+best = {"step": 0, "val_balanced": -1.0, "weights": None}
+
 for step in range(1, STEPS + 1):
     batch = generator.integers(0, len(x_train_t), size=BATCH)
     out = head(x_train_t[batch])
@@ -115,15 +125,27 @@ for step in range(1, STEPS + 1):
     loss.backward()
     optimiser.step()
 
-    if step % 250 == 0 or step == STEPS:
+    if step % 100 == 0 or step == STEPS:          # check often, so early stopping is useful
         predicted_label, predicted_distance = predictions(x_validation_t)
         is_d = y_validation == 1
         balanced = 0.5 * ((predicted_label[is_d] == 1).mean() + (predicted_label[~is_d] == 0).mean())
         error = float(np.abs(predicted_distance - d_validation).mean())
-        curve.append({"step": step, "loss": float(loss), "val_balanced": float(balanced),
+        curve.append({"step": step, "loss": loss.item(), "val_balanced": float(balanced),
                       "val_distance_error": error})
-        print(f"  step {step:5d}  loss {float(loss):6.3f}  "
-              f"val balanced {balanced*100:5.1f}%  val distance error {error:.3f}", flush=True)
+        marker = ""
+        if balanced > best["val_balanced"]:
+            best = {"step": step, "val_balanced": float(balanced),
+                    "weights": copy.deepcopy(head.state_dict())}
+            marker = "  <- best so far"
+        print(f"  step {step:5d}  loss {loss.item():6.3f}  "
+              f"val balanced {balanced*100:5.1f}%  val distance error {error:.3f}{marker}",
+              flush=True)
+
+# go back to the best weights before scoring and saving
+if best["weights"] is not None:
+    head.load_state_dict(best["weights"])
+    print(f"\nkeeping the weights from step {best['step']} "
+          f"(validation balanced {best['val_balanced']*100:.1f}%), not step {STEPS}", flush=True)
 
 
 # --- 4. score ------------------------------------------------------------
@@ -155,12 +177,15 @@ torch.save({"state_dict": head.state_dict(), "mean": mean, "deviation": deviatio
 with open(OUTPUT_DIR + "/pair_head.json", "w") as f:
     json.dump({
         "info": pd.METRIC_INFO,
-        "settings": {"n_families": N_FAMILIES, "per_class": PER_CLASS, "steps": STEPS,
+        "settings": {"n_families": N_FAMILIES, "per_class": PER_CLASS,
+                     "max_per_class": MAX_PER_CLASS, "steps": STEPS,
+                     "weight_decay": WEIGHT_DECAY,
                      "batch": BATCH, "learning_rate": LEARNING_RATE,
                      "distance_weight": DISTANCE_WEIGHT, "layers": pd.LAYERS,
                      "seed": SEED, "train_seed": TRAIN_SEED,
                      "in_features": int(x_train.shape[1])},
         "n_train_pairs": len(train_rows), "n_validation_pairs": len(validation_rows),
+        "best_step": best["step"], "best_val_balanced": best["val_balanced"],
         "results": results, "curve": curve,
     }, f, indent=2)
 

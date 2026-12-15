@@ -94,47 +94,73 @@ def read_pairs_by_family():
 def choose_families(by_family, n_families, rng):
     """STEP 2. Pick which families to use.
 
-    A family is only usable if it has BOTH S and D pairs, otherwise it cannot
-    be balanced. Then shuffle and take the first n_families.
+    EVERY family with cross-species pairs is usable. There is no requirement
+    that a family hold both an S and a D pair: the two classes do not have to
+    come from the same family, they only have to be equal in number overall
+    (see balance_classes). Requiring both per family would discard the ~10,300
+    families that have cross-species pairs but no cross-species duplication.
     """
-    usable = []
-    for family in sorted(by_family):
-        baskets = by_family[family]
-        if len(baskets["S"]) > 0 and len(baskets["D"]) > 0:
-            usable.append(family)
-
+    usable = sorted(by_family)
     rng.shuffle(usable)
+    if n_families is None:
+        return usable
     return usable[:n_families]
 
 
-def take_balanced_pairs(baskets, family, per_class, rng):
-    """STEP 3. Take up to `per_class` pairs from each basket of ONE family.
+def take_pairs(baskets, family, per_class, rng):
+    """STEP 3. Take up to `per_class` D pairs and up to `per_class` S pairs
+    from ONE family, however many of each it happens to have.
 
-    Equal numbers of D and S, so no family and no class can dominate.
-    Each returned row is (gene1, gene2, label, distance, family),
-    where label is 1 for D (paralog) and 0 for S (ortholog).
+    The cap stops a large family dominating: a 100-gene family has 4,950 pairs
+    and a 4-gene family has 6. Each returned row is
+    (gene1, gene2, label, distance, family), label 1 = D, 0 = S.
     """
     rows = []
-    for basket_name in ["D", "S"]:
+    for basket_name, label in (("D", 1), ("S", 0)):
         pairs = baskets[basket_name]
         if len(pairs) > per_class:
             pairs = rng.sample(pairs, per_class)
-
-        if basket_name == "D":
-            label = 1
-        else:
-            label = 0
-
         for gene1, gene2, distance in pairs:
             rows.append((gene1, gene2, label, distance, family))
     return rows
 
 
-def sample_pairs(n_families=3000, per_class=20, seed=0, validation_fraction=0.1):
-    """Put steps 1-3 together and split the families into train / validation.
+def balance_classes(rows, rng, max_per_class=None):
+    """STEP 4. Make the two classes equal in number, ACROSS the whole sample.
+
+    D pairs only exist in families that had a cross-species duplication
+    (~5,700 of ~16,000), while S pairs come from all of them. So after step 3
+    the S pile is much bigger. Here the larger pile is thinned at random, which
+    keeps its S pairs spread over all the families.
+    """
+    d_rows = [r for r in rows if r[2] == 1]
+    s_rows = [r for r in rows if r[2] == 0]
+
+    keep = min(len(d_rows), len(s_rows))
+    if max_per_class is not None:
+        keep = min(keep, max_per_class)
+
+    if len(d_rows) > keep:
+        d_rows = rng.sample(d_rows, keep)
+    if len(s_rows) > keep:
+        s_rows = rng.sample(s_rows, keep)
+
+    balanced = d_rows + s_rows
+    rng.shuffle(balanced)
+    return balanced
+
+
+def sample_pairs(n_families=None, per_class=50, seed=0, validation_fraction=0.1,
+                 max_per_class=150_000):
+    """Put steps 1-4 together and split the families into train / validation.
 
     The split is by FAMILY, not by pair, so a family's pairs never end up on
     both sides (that would let the model recognise a family it has practised on).
+    Balancing happens separately on each side, after the split.
+
+    n_families=None means every family with cross-species pairs (~15,972).
+    max_per_class caps each class, to keep the feature table's memory sane:
+    one pair costs 4,608 floats, so 150,000 per class is about 5.5 GB.
     """
     rng = random.Random(seed)
 
@@ -147,14 +173,16 @@ def sample_pairs(n_families=3000, per_class=20, seed=0, validation_fraction=0.1)
 
     train_rows = []
     for family in train_families:
-        train_rows += take_balanced_pairs(by_family[family], family, per_class, rng)
+        train_rows += take_pairs(by_family[family], family, per_class, rng)
 
     validation_rows = []
     for family in validation_families:
-        validation_rows += take_balanced_pairs(by_family[family], family, per_class, rng)
+        validation_rows += take_pairs(by_family[family], family, per_class, rng)
 
-    rng.shuffle(train_rows)
-    rng.shuffle(validation_rows)
+    train_rows = balance_classes(train_rows, rng, max_per_class)
+    validation_rows = balance_classes(
+        validation_rows, rng,
+        None if max_per_class is None else round(max_per_class * validation_fraction))
     return train_rows, validation_rows
 
 
