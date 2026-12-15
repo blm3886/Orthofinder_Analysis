@@ -60,6 +60,20 @@ nice -n 15 python Labelling/labels_all_families.py \
     2> /data2/bfernando/orthofinder_genetree_plants/orhogroupbasedlabels/all_pairs_4to100.log
 ```
 
+## Training split (14 Dec 2026)
+
+Held out (never in training): **Raphanus_sativus, Thlaspi_arvense, Lotus_japonicus, Trifolium_pratense** (same 4 as `dicot_full.py`). Test labels will come from Nolan's separate OrthoFinder run (`/data1/bfernando/vector_db/helixer_small.orthofinder`) on pairs that include these 4.
+
+Made by `Labelling/make_training_pairs.py`: keep a pair only if **both** genes are from the 82 training species; drop a family entirely if fewer than 4 training genes remain.
+
+| File | Contents |
+|---|---|
+| `train_pairs_82species.tsv.gz` (78 MB) | **21,979 families, 10,182,713 pairs: 7,405,425 S (73%), 2,777,288 D (27%)**. Same columns as `all_pairs_4to100.tsv.gz`. Checked: no gene from the 4 species in it. |
+| `dropped_families.csv` | the 1,128 families removed entirely (fewer than 4 training genes left), with gene counts before/after |
+| `train_pairs_82species.log` | summary counts of the run |
+
+From `all_pairs_4to100.tsv.gz`: 1,175,528 pairs removed (pairs with at least one held-out gene, plus all pairs of dropped families).
+
 ## Known caveat
 
 OrthoFinder rooted the species tree in the wrong place in this run: it used Chara + Klebsormidium + 3 chlorophytes as the outgroup, which is not a real group (Chara and Klebsormidium are streptophytes, closer to land plants). Rooting decides the two sides of each node, so S/D calls near the root may be wrong. This mainly affects pairs involving the algae or very old duplications. Pairs that meet among land plants are not affected. Accepted for now (14 Dec 2026). Fix later by rerunning with a correctly rooted species tree (`-s`).
