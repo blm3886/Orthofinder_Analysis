@@ -114,13 +114,17 @@ Two caps stop one large family dominating the file: `MAX_SD_PER_GENE = 4`,
 
 ### Why not tree distance
 
-The October run (`embedtree/code/embedtree/distance.py`, `build_triplets`) chose
-`near` and `far` by comparing tree branch lengths. Branch length is only a stand-in
-for the event: the best single distance cut-off separates S from D just **67.3%** of
-the time, and the error is systematic rather than random. A *recent* duplicate has a
-*short* branch, so a distance rule reads it as "near" and pulls it closer — yet the
-1.78 M same-species pairs in this dataset are **100% D**, and they are exactly where
-ESM's cosine already fails worst, the two copies being near-identical in sequence.
+The October run (Model A, `L5_L33_dist_boundary_linear`) used two losses:
+`boundary_loss`, which keeps each family together and away from other families, and
+`distance_loss`, which makes embedding distances inside a family match its gene-tree
+distances. The triplet loss in the same script was switched off (`W_TREE = 0.0`).
+
+Branch length is only a stand-in for the event. The best single distance cut-off
+separates S from D just **67.3%** of the time, and the error is systematic rather
+than random: a *recent* duplicate has a *short* tree distance, so `distance_loss`
+asks for it to be placed **close** — yet the 1.78 M same-species pairs in this
+dataset are **100% D**, and they are exactly where ESM's cosine already fails worst,
+the two copies being near-identical in sequence.
 
 Using the S/D label directly fixes that. 344,610 of the `SD` rows have `far` in the
 same species as the anchor.
