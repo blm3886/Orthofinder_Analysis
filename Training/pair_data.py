@@ -351,11 +351,72 @@ def report(name, y_true, y_predicted):
     y_true = np.asarray(y_true)
     y_predicted = np.asarray(y_predicted)
     is_d = y_true == 1
+
+    # the four boxes every score is computed from
+    d_called_d = int(((y_true == 1) & (y_predicted == 1)).sum())   # paralogs found
+    d_called_s = int(((y_true == 1) & (y_predicted == 0)).sum())   # paralogs missed
+    s_called_d = int(((y_true == 0) & (y_predicted == 1)).sum())   # orthologs wrongly flagged
+    s_called_s = int(((y_true == 0) & (y_predicted == 0)).sum())   # orthologs kept
+    n_d = d_called_d + d_called_s
+    n_s = s_called_d + s_called_s
+
     recall_d = float((y_predicted[is_d] == 1).mean()) if is_d.any() else float("nan")
     recall_s = float((y_predicted[~is_d] == 0).mean()) if (~is_d).any() else float("nan")
     balanced = 0.5 * (recall_d + recall_s)
     accuracy = float((y_predicted == y_true).mean())
+
     print(f"{name:28s} balanced={balanced*100:5.1f}%  recall D={recall_d*100:5.1f}%  "
           f"recall S={recall_s*100:5.1f}%  accuracy={accuracy*100:5.1f}%")
-    return {"balanced_accuracy": balanced, "recall_D": recall_d,
-            "recall_S": recall_s, "accuracy": accuracy}
+
+    return {
+        "balanced_accuracy": balanced,
+        "recall_D": recall_d,
+        "recall_S": recall_s,
+        "accuracy": accuracy,
+        # raw counts, so the scores above can be re-derived from the file alone
+        "counts": {
+            "paralogs_D": n_d,
+            "orthologs_S": n_s,
+            "D_called_D": d_called_d,
+            "D_called_S": d_called_s,
+            "S_called_D": s_called_d,
+            "S_called_S": s_called_s,
+            "total": n_d + n_s,
+        },
+    }
+
+
+# Written into every result file under "info", so a .json explains itself.
+METRIC_INFO = {
+    "task": "for a pair of genes: D = paralogs (their last common ancestor in the "
+            "gene tree is a duplication), S = orthologs (it is a speciation)",
+    "counts": {
+        "paralogs_D": "how many pairs were really D",
+        "orthologs_S": "how many pairs were really S",
+        "D_called_D": "really D, predicted D  (paralogs found)",
+        "D_called_S": "really D, predicted S  (paralogs missed)",
+        "S_called_D": "really S, predicted D  (orthologs wrongly flagged)",
+        "S_called_S": "really S, predicted S  (orthologs kept)",
+    },
+    "formulas": {
+        "recall_D": "D_called_D / paralogs_D",
+        "recall_S": "S_called_S / orthologs_S",
+        "balanced_accuracy": "(recall_D + recall_S) / 2 -- each CLASS counts equally",
+        "accuracy": "(D_called_D + S_called_S) / total -- each PAIR counts equally",
+    },
+    "how_to_read": {
+        "headline": "balanced_accuracy on VALIDATION. Ignore the train block: the "
+                    "model has already seen those pairs.",
+        "floor": "0.50 = no better than chance. A model answering S every time scores "
+                 "0.50 balanced however high its accuracy looks.",
+        "why_not_accuracy": "the classes are uneven, so accuracy flatters a model that "
+                            "just favours the bigger class. Among real cross-species "
+                            "pairs only 11.9% are D, where always-S gets 88% accuracy "
+                            "and 50% balanced.",
+        "overfitting": "compare train with validation. A large gap means the model is "
+                       "memorising rather than learning.",
+        "reference": "the best single cut-off on the TRUE tree distance reaches only "
+                     "0.673 balanced, and that reads the answer off the tree being "
+                     "predicted (measured 14 Dec 2026).",
+    },
+}

@@ -154,6 +154,7 @@ torch.save({"state_dict": head.state_dict(), "mean": mean, "deviation": deviatio
            OUTPUT_DIR + "/pair_head.pt")
 with open(OUTPUT_DIR + "/pair_head.json", "w") as f:
     json.dump({
+        "info": pd.METRIC_INFO,
         "settings": {"n_families": N_FAMILIES, "per_class": PER_CLASS, "steps": STEPS,
                      "batch": BATCH, "learning_rate": LEARNING_RATE,
                      "distance_weight": DISTANCE_WEIGHT, "layers": pd.LAYERS,

@@ -113,6 +113,7 @@ import os
 os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
 with open(OUTPUT_FILE, "w") as f:
     json.dump({
+        "info": pd.METRIC_INFO,
         "settings": {"n_families": N_FAMILIES, "per_class": PER_CLASS, "seed": SEED,
                      "layers": pd.LAYERS, "features": ["cos L5", "dist L5", "cos L33", "dist L33"]},
         "n_train_pairs": len(train_rows), "n_validation_pairs": len(validation_rows),
