@@ -77,3 +77,79 @@ From `all_pairs_4to100.tsv.gz`: 1,175,528 pairs removed (pairs with at least one
 ## Known caveat
 
 OrthoFinder rooted the species tree in the wrong place in this run: it used Chara + Klebsormidium + 3 chlorophytes as the outgroup, which is not a real group (Chara and Klebsormidium are streptophytes, closer to land plants). Rooting decides the two sides of each node, so S/D calls near the root may be wrong. This mainly affects pairs involving the algae or very old duplications. Pairs that meet among land plants are not affected. Accepted for now (14 Dec 2026). Fix later by rerunning with a correctly rooted species tree (`-s`).
+
+---
+
+## 4. `make_triplets.py` — pairs to triplets
+
+A labelled pair says *these two are orthologs* or *these two are paralogs*. A model
+that places each gene at a point in a space cannot learn from that directly: it has
+to be told, for one gene, which of two others should end up **nearer**.
+
+So this script rewrites the pair table as a triplet table. No machine learning here;
+it only rearranges rows.
+
+**Input** `orhogroupbasedlabels/train_pairs_82species.tsv.gz` (from `make_training_pairs.py`)
+**Output** `orhogroupbasedlabels/3pair_lables/triplets_82species.tsv.gz`
+
+| Column | Meaning |
+|---|---|
+| `anchor` | the gene we are standing on |
+| `near` | the gene that should end up close to it |
+| `far` | the gene that should end up further away |
+| `kind` | `SD` or `FAM`, see below |
+| `family` | the anchor's orthogroup |
+| `far_species_same` | `yes` if `far` is the same species as `anchor` |
+
+**`SD` rows** — `near` is an ortholog (S) of the anchor, `far` is a paralog (D).
+Both sit in the anchor's own family. This is the ordering being taught: the ortholog
+in another plant should beat the duplicate in your own genome.
+
+**`FAM` rows** — `near` is any member of the anchor's family, `far` is a gene from a
+different family. This keeps families together, so the model cannot satisfy the `SD`
+rows by simply scattering everything apart.
+
+Two caps stop one large family dominating the file: `MAX_SD_PER_GENE = 4`,
+`MAX_FAM_PER_GENE = 2`.
+
+### Why not tree distance
+
+The October run (Model A, `L5_L33_dist_boundary_linear`) used two losses:
+`boundary_loss`, which keeps each family together and away from other families, and
+`distance_loss`, which makes embedding distances inside a family match its gene-tree
+distances. The triplet loss in the same script was switched off (`W_TREE = 0.0`).
+
+Branch length is only a stand-in for the event. The best single distance cut-off
+separates S from D just **67.3%** of the time, and the error is systematic rather
+than random: a *recent* duplicate has a *short* tree distance, so `distance_loss`
+asks for it to be placed **close** — yet the 1.78 M same-species pairs in this
+dataset are **100% D**, and they are exactly where ESM's cosine already fails worst,
+the two copies being near-identical in sequence.
+
+Using the S/D label directly fixes that. 344,610 of the `SD` rows have `far` in the
+same species as the anchor.
+
+### Output of the run on 15 Dec 2026
+
+```
+species in the run: 86
+families: 21979
+SD  rows: 748298
+FAM rows: 852265
+total   : 1600563
+```
+
+| Check | Result |
+|---|---|
+| Unique anchor genes | 426,148 |
+| Families represented | 21,979 — all of them |
+| Families with `SD` rows | 14,525 (the rest contribute `FAM` rows only) |
+| `SD` rows, `far` same species | 344,610 (46%) |
+| `SD` rows, `far` different species | 403,688 (54%) |
+
+Run:
+```bash
+cd /data2/bfernando/embedtree/Orthofinder_Analysis
+nice -n 15 python Labelling/make_triplets.py 2>&1 \
+  | tee /data2/bfernando/orthofinder_genetree_plants/orhogroupbasedlabels/3pair_lables/triplets_82species.log
+```
